@@ -1075,10 +1075,16 @@ private fun IOSSettingsScreenContent(prefs: KeyboardPreferences, onAutoUpdateCha
                             dismissText = "Cancel",
                             neutralText = "Get Key",
                             onConfirm = { key ->
-                                prefs.geminiApiKey = key.trim()
-                                geminiApiKey = key.trim()
-                                prefs.writingToolsSetupDeclined = false
-                                Toast.makeText(context, org.iosclone.keyboard.i18n.tr("API Key saved"), Toast.LENGTH_SHORT).show()
+                                val k = key.trim()
+                                // Validate Gemini key format (starts with AIza)
+                                if (k.startsWith("AIza") && k.length <= 64) {
+                                    prefs.geminiApiKey = k
+                                    geminiApiKey = k
+                                    prefs.writingToolsSetupDeclined = false
+                                    Toast.makeText(context, org.iosclone.keyboard.i18n.tr("API Key saved"), Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, org.iosclone.keyboard.i18n.tr("Invalid Gemini API key format. Gemini keys start with AIza."), Toast.LENGTH_SHORT).show()
+                                }
                             },
                             onNeutral = {
                                 try {

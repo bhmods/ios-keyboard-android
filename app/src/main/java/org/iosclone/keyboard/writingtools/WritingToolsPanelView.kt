@@ -286,6 +286,7 @@ class WritingToolsPanelView @JvmOverloads constructor(
         showLoading(tool)
         val text = sourceText
         val instr = instruction
+
         job = scope.launch {
             val result: Result<String> = if (offline || !prefs.aiConfigured) {
                 withContext(Dispatchers.Default) { runCatching { runLocal(tool, text, instr) } }
