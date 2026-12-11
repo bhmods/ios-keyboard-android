@@ -1,0 +1,608 @@
+/*
+ * BMKeyboard - BMK Theme Store
+ * Copyright (c) 2026 BMCodz
+ * All rights reserved.
+ *
+ * This file is part of the BMKeyboard project by BMCodz.
+ * Unauthorized copying, modification, or distribution is prohibited.
+ */
+
+package org.iosclone.keyboard.store
+
+import android.app.Activity
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.iosclone.keyboard.service.IOSInputMethodService
+import org.iosclone.keyboard.settings.KeyboardPreferences
+
+// ============================================================
+// BMK Store - Theme Store Screen
+// © 2026 BMCodz
+// ============================================================
+
+private data class BMKStoreTab(val label: String, val id: Int)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun BMKStoreScreen(
+    onClose: () -> Unit,
+    onOpenRepositories: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val dark = isSystemInDarkTheme()
+
+    // Make Status Bar transparent
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val originalStatusBarColor = window?.statusBarColor
+        if (window != null) {
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark
+        }
+        onDispose {
+            if (window != null && originalStatusBarColor != null) {
+                window.statusBarColor = originalStatusBarColor
+            }
+        }
+    }
+
+    val tabs = remember {
+        listOf(
+            BMKStoreTab("Themes", 0),
+            BMKStoreTab("Fonts", 1),
+            BMKStoreTab("Sounds", 2),
+            BMKStoreTab("Stickers", 3)
+        )
+    }
+    val pagerState = rememberPagerState(pageCount = { tabs.size })
+    var isCollapsed by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchActive by remember { mutableStateOf(false) }
+
+    var loading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var remoteThemes by remember { mutableStateOf<List<BMKTheme>>(emptyList()) }
+    var installedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var installingId by remember { mutableStateOf<String?>(null) }
+    var selectedTheme by remember { mutableStateOf<BMKTheme?>(null) }
+
+    val prefs = remember { KeyboardPreferences(context) }
+    var appliedId by remember { mutableStateOf(prefs.activeStoreThemeId) }
+
+    val gridState = rememberLazyGridState()
+
+    LaunchedEffect(gridState) {
+        snapshotFlow {
+            gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 30
+        }.collect { collapsed -> isCollapsed = collapsed }
+    }
+
+    LaunchedEffect(Unit) {
+        loading = true
+        errorMsg = null
+        try {
+            val result = withContext(Dispatchers.IO) {
+                val installed = BMKThemeRepository.bmkListInstalled(context).map { it.id }.toSet()
+                val manifest = BMKThemeRepository.bmkFetchManifest().getOrThrow()
+                val list = mutableListOf<BMKTheme>()
+                for (path in manifest.themes) {
+                    BMKThemeRepository.bmkFetchTheme(manifest.baseUrl, path).onSuccess { list += it }
+                }
+                installed to list
+            }
+            installedIds = result.first
+            remoteThemes = result.second
+        } catch (e: Exception) {
+            android.util.Log.e("BMKStore", "Failed to load store", e)
+            errorMsg = e.message ?: "Could not reach the store."
+        }
+        loading = false
+    }
+
+    val filtered = remember(searchQuery, remoteThemes) {
+        if (searchQuery.isBlank()) remoteThemes
+        else remoteThemes.filter {
+            it.name.contains(searchQuery, true) ||
+                it.tags.any { t -> t.contains(searchQuery, true) }
+        }
+    }
+
+    val bg = if (dark) Color(0xFF000000) else Color(0xFFF2F2F7)
+
+    Box(Modifier.fillMaxSize().background(bg)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            if (!isCollapsed) {
+                BMKBigTopBar(
+                    dark = dark,
+                    onClose = onClose,
+                    onSettings = onOpenRepositories,
+                    onSearch = { searchActive = !searchActive }
+                )
+                if (searchActive || searchQuery.isNotEmpty()) {
+                    BMKStoreSearchBar(
+                        query = searchQuery,
+                        onQuery = { searchQuery = it },
+                        dark = dark
+                    )
+                    Spacer(Modifier.height(12.dp))
+                } else {
+                    Spacer(Modifier.height(8.dp))
+                }
+                BMKStoreTabs(
+                    tabs = tabs,
+                    selected = pagerState.currentPage,
+                    dark = dark,
+                    onSelect = { scope.launch { pagerState.animateScrollToPage(it) } }
+                )
+                Spacer(Modifier.height(12.dp))
+            } else {
+                BMKCompactTopBar(
+                    dark = dark,
+                    onClose = onClose,
+                    onSettings = onOpenRepositories,
+                    onSearch = { searchActive = true; isCollapsed = false }
+                )
+            }
+
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.weight(1f)
+            ) { page ->
+                when (page) {
+                    0 -> BMKThemesPage(
+                        themes = filtered,
+                        installedIds = installedIds,
+                        installingId = installingId,
+                        loading = loading,
+                        errorMsg = errorMsg,
+                        dark = dark,
+                        gridState = gridState,
+                        onInstall = { theme ->
+                            scope.launch {
+                                installingId = theme.id
+                                withContext(Dispatchers.IO) {
+                                    BMKThemeRepository.bmkInstall(context, theme)
+                                }.onSuccess {
+                                    installedIds = installedIds + theme.id
+                                }.onFailure { e ->
+                                    android.util.Log.e("BMKStore", "Install failed for ${theme.id}", e)
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Install failed: ${e.message ?: e.javaClass.simpleName}",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                installingId = null
+                            }
+                        },
+                        onOpen = { selectedTheme = it }
+                    )
+                    else -> BMKPlaceholderPage(tabs[page].label, dark)
+                }
+            }
+        }
+
+        selectedTheme?.let { theme ->
+            BMKThemeDetailScreen(
+                theme = theme,
+                installed = theme.id in installedIds,
+                applied = theme.id == appliedId,
+                onClose = { selectedTheme = null },
+                onInstall = { t ->
+                    scope.launch {
+                        installingId = t.id
+                        withContext(Dispatchers.IO) {
+                            BMKThemeRepository.bmkInstall(context, t)
+                        }.onSuccess {
+                            installedIds = installedIds + t.id
+                        }.onFailure { e ->
+                            android.util.Log.e("BMKStore", "Install failed for ${t.id}", e)
+                            android.widget.Toast.makeText(
+                                context,
+                                "Install failed: ${e.message ?: e.javaClass.simpleName}",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        installingId = null
+                    }
+                },
+                onApply = { t ->
+                    appliedId = BMKThemeApplier.bmkApplyToKeyboard(context, prefs, t.id)
+                    IOSInputMethodService.running?.get()?.refreshStoreTheme()
+                }
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- top bars
+
+@Composable
+private fun BMKBigTopBar(
+    dark: Boolean,
+    onClose: () -> Unit,
+    onSettings: () -> Unit,
+    onSearch: () -> Unit,
+) {
+    val textPrimary = if (dark) Color.White else Color.Black
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onClose, modifier = Modifier.padding(end = 8.dp)) {
+            Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = textPrimary, modifier = Modifier.size(28.dp))
+        }
+        Text(
+            "Store",
+            fontSize = 34.sp,
+            fontWeight = FontWeight.Bold,
+            color = textPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onSearch) {
+            Icon(Icons.Filled.Search, contentDescription = "Search", tint = textPrimary, modifier = Modifier.size(24.dp))
+        }
+        IconButton(onClick = onSettings) {
+            Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = textPrimary, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun BMKCompactTopBar(
+    dark: Boolean,
+    onClose: () -> Unit,
+    onSettings: () -> Unit,
+    onSearch: () -> Unit,
+) {
+    val bg = if (dark) Color(0xFF000000).copy(alpha = 0.95f) else Color.White.copy(alpha = 0.95f)
+    val textPrimary = if (dark) Color.White else Color.Black
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onClose) {
+            Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = textPrimary)
+        }
+        Text(
+            "Store",
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = textPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onSearch) {
+            Icon(Icons.Filled.Search, contentDescription = "Search", tint = textPrimary)
+        }
+        IconButton(onClick = onSettings) {
+            Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = textPrimary)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- search
+
+@Composable
+private fun BMKStoreSearchBar(query: String, onQuery: (String) -> Unit, dark: Boolean) {
+    val bg = if (dark) Color(0xFF1C1C1E) else Color(0xFFE9E9EA)
+    val textPrimary = if (dark) Color.White else Color.Black
+    val textSecondary = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+    ) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.Search, contentDescription = null, tint = textSecondary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                textStyle = TextStyle(color = textPrimary, fontSize = 17.sp),
+                cursorBrush = SolidColor(textPrimary),
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                    if (query.isEmpty()) Text("Search", color = textSecondary, fontSize = 17.sp)
+                    inner()
+                }
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- tabs (iOS Segmented Control Style)
+
+@Composable
+private fun BMKStoreTabs(tabs: List<BMKStoreTab>, selected: Int, dark: Boolean, onSelect: (Int) -> Unit) {
+    val card = if (dark) Color(0xFF1C1C1E) else Color(0xFFE9E9EA)
+    val active = if (dark) Color(0xFF3A3A3C) else Color.White
+    val textActive = if (dark) Color.White else Color.Black
+    val textSecondary = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)
+    
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(card)
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        tabs.forEachIndexed { index, tab ->
+            val isSelected = index == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isSelected) active else Color.Transparent)
+                    .clickable { onSelect(index) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    tab.label,
+                    color = if (isSelected) textActive else textSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                )
+            }
+            // Divider
+            if (index < tabs.size - 1 && !isSelected && index + 1 != selected) {
+                Box(
+                    Modifier
+                        .width(0.5.dp)
+                        .height(16.dp)
+                        .background(textSecondary.copy(alpha = 0.4f))
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- themes page
+
+@Composable
+private fun BMKThemesPage(
+    themes: List<BMKTheme>,
+    installedIds: Set<String>,
+    installingId: String?,
+    loading: Boolean,
+    errorMsg: String?,
+    dark: Boolean,
+    gridState: LazyGridState,
+    onInstall: (BMKTheme) -> Unit,
+    onOpen: (BMKTheme) -> Unit,
+) {
+    val textPrimary = if (dark) Color.White else Color.Black
+    val textSecondary = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)
+
+    when {
+        loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Color(0xFF0A84FF))
+        }
+        errorMsg != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Could not load themes", color = textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(errorMsg, color = textSecondary, fontSize = 14.sp)
+            }
+        }
+        themes.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No themes yet", color = textSecondary, fontSize = 16.sp)
+        }
+        else -> LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Fixed(2),
+            contentPadding = PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            items(themes, key = { it.id }) { theme ->
+                BMKThemeCard(
+                    theme = theme,
+                    installed = theme.id in installedIds,
+                    installing = installingId == theme.id,
+                    dark = dark,
+                    onClick = { onOpen(theme) },
+                    onInstall = { onInstall(theme) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BMKThemeCard(
+    theme: BMKTheme,
+    installed: Boolean,
+    installing: Boolean,
+    dark: Boolean,
+    onClick: () -> Unit,
+    onInstall: () -> Unit,
+) {
+    val card = if (dark) Color(0xFF1C1C1E) else Color.White
+    val textPrimary = if (dark) Color.White else Color.Black
+    val textSecondary = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)
+    
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(card)
+            .clickable { onClick() }
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(140.dp)
+                .background(bmkParseHex(theme.colors.keyboardBackground))
+        ) {
+            // Centered mini preview to prevent cropping
+            BMKLivePreview(
+                theme = theme,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp)
+            )
+            
+            // Install button (small top right)
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (installed) Color(0xFF34C759) else Color.Black.copy(alpha = 0.3f))
+                    .clickable(enabled = !installing) { onInstall() },
+                contentAlignment = Alignment.Center
+            ) {
+                if (installing) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
+                } else {
+                    Icon(
+                        if (installed) Icons.Filled.Check else Icons.Filled.Refresh,
+                        contentDescription = "Install",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+        Column(Modifier.padding(12.dp)) {
+            Text(theme.name, color = textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "${if (theme.type == "image") "Image" else "Theme"} · ${theme.sizeKb} KB",
+                color = textSecondary, fontSize = 13.sp
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- mini live preview
+
+@Composable
+private fun BMKLivePreview(theme: BMKTheme, modifier: Modifier = Modifier) {
+    val keyFace = bmkParseHex(theme.colors.keyFace)
+    val keyLabel = bmkParseHex(theme.colors.keyLabel)
+    val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+    
+    // Use a Box with contentAlignment to center it nicely
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            rows.forEachIndexed { idx, row ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    // Add horizontal padding to give the "pyramid" shape
+                    val indent = if (idx == 1) 12.dp else if (idx == 2) 24.dp else 0.dp
+                    if (indent > 0.dp) Spacer(Modifier.width(indent))
+                    
+                    row.forEach { letter ->
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(24.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(keyFace),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(letter.toString(), color = keyLabel, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        }
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    if (indent > 0.dp) Spacer(Modifier.width(indent))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BMKPlaceholderPage(label: String, dark: Boolean) {
+    val textSecondary = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text("$label · Coming soon", color = textSecondary, fontSize = 16.sp)
+    }
+}
+
+// ---------------------------------------------------------------- helpers
+
+private fun bmkParseHex(hex: String): Color =
+    runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Black)

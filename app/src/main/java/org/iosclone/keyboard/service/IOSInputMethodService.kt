@@ -47,6 +47,9 @@ import org.iosclone.keyboard.layout.LanguageLayout
 import org.iosclone.keyboard.layout.OneHandedMode
 import org.iosclone.keyboard.settings.KeyboardPreferences
 import org.iosclone.keyboard.settings.SettingsActivity
+import org.iosclone.keyboard.store.BMKThemeApplier
+import org.iosclone.keyboard.store.BMKThemeRepository
+import org.iosclone.keyboard.store.toThemeColors
 import org.iosclone.keyboard.theme.KeyboardTheme
 import org.iosclone.keyboard.theme.ThemeColors
 import org.iosclone.keyboard.view.ClipboardDrawerView
@@ -121,9 +124,9 @@ class IOSInputMethodService : InputMethodService(), KeyboardActionListener {
     }
     private val refreshFromPrefs = Runnable {
         appearanceCache = null
-        if (rootLayout?.isAttachedToWindow == true) {
+                if (rootLayout?.isAttachedToWindow == true) {
             applyNonVisualSettings()
-            currentTheme = themeResolver.resolveTheme(preferences.themeMode)
+            currentTheme = resolvedTheme(themeResolver.resolveTheme(preferences.themeMode))
             configureWindowTranslucency(window?.window)
             expandSoftInputWindow(rootFrame)
             applyCurrentTheme()
@@ -509,8 +512,8 @@ class IOSInputMethodService : InputMethodService(), KeyboardActionListener {
         builtLanguage = org.iosclone.keyboard.i18n.I18n.current
         // Panels are built lazily inside the old view tree: start them afresh.
         emojiPickerView = null; clipboardDrawerView = null; writingToolsView = null; translatePanel = null
-        configureWindowTranslucency(window?.window)
-        currentTheme = themeResolver.resolveTheme(preferences.themeMode)
+              configureWindowTranslucency(window?.window)
+        currentTheme = resolvedTheme(themeResolver.resolveTheme(preferences.themeMode))
         val density = resources.displayMetrics.density
 
         val frame = FrameLayout(this).apply {
@@ -803,7 +806,7 @@ class IOSInputMethodService : InputMethodService(), KeyboardActionListener {
 
         applyNonVisualSettings()
 
-        currentTheme = themeResolver.resolveTheme(preferences.themeMode)
+                   currentTheme = resolvedTheme(themeResolver.resolveTheme(preferences.themeMode))
         configureWindowTranslucency(window?.window)
         expandSoftInputWindow(rootFrame)
         applyCurrentTheme()
@@ -1114,6 +1117,38 @@ class IOSInputMethodService : InputMethodService(), KeyboardActionListener {
         currentTheme.keyboardBackground,
         if (currentTheme.isDark) Color.BLACK else Color.WHITE
     )
+        /**
+     * The ThemeColors the keyboard should actually draw with right now.
+     *
+     * Default: whatever [themeResolver] resolved for the current [KeyboardPreferences.themeMode].
+     * If a BM Store theme is active ([KeyboardPreferences.activeStoreThemeId] not blank) and is
+     * still installed, its colours are layered over the base dark/light palette; every field the
+     * store theme doesn't provide is inherited from the base. If the id is blank or the theme is
+     * no longer on disk (e.g. uninstalled from another screen), we return the base unchanged —
+     * never a half-mapped theme — so the existing appearance system is untouched.
+     */
+    private fun resolvedTheme(base: ThemeColors): ThemeColors {
+        val id = preferences.activeStoreThemeId
+        if (id.isBlank()) return base
+        val installed = BMKThemeRepository.bmkFindInstalled(this, id) ?: return base
+        return installed.toThemeColors(base)
+    }
+
+    /**
+     * Re-applies colours and all theme-dependent view state. Safe to call at any time; also
+     * the entry point the BM Store uses to refresh the live keyboard after Apply.
+     */
+    fun refreshStoreTheme() {
+        appearanceCache = null
+        currentTheme = resolvedTheme(themeResolver.resolveTheme(preferences.themeMode))
+        if (rootLayout?.isAttachedToWindow == true) {
+            configureWindowTranslucency(window?.window)
+            expandSoftInputWindow(rootFrame)
+            applyCurrentTheme()
+            updateKeyboardLayout()
+            rootFrame?.post { updateBottomGap() }
+        }
+    }
 
     private fun applyCurrentTheme() {
         updateBlurBackdrop()

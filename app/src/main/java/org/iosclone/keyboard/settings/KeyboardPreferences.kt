@@ -286,6 +286,15 @@ class KeyboardPreferences(context: Context) {
         get() = prefs.getBoolean("blue_accents", false)
         set(value) = prefs.edit().putBoolean("blue_accents", value).apply()
 
+    /**
+     * The id of the BM Store theme currently applied to the live keyboard, or "" for the
+     * built-in theme. Set by BMKThemeApplier.bmkApplyToKeyboard; read by
+     * IOSInputMethodService when it resolves its ThemeColors.
+     */
+    var activeStoreThemeId: String
+        get() = prefs.getString("active_store_theme_id", "") ?: ""
+        set(value) = prefs.edit().putString("active_store_theme_id", value).apply()
+
     /** Key sounds: "ios" (built-in) or a pack: soft, typewriter, mechanical, bubble. */
     var soundPack: String
         get() = prefs.getString("sound_pack", "ios") ?: "ios"

@@ -50,6 +50,7 @@ import org.iosclone.keyboard.settings.KeyboardPreferences
 import org.iosclone.keyboard.settings.KeyCustomizationActivity
 import org.iosclone.keyboard.theme.AppearanceConfig
 import org.iosclone.keyboard.theme.KeyboardTheme
+import org.iosclone.keyboard.theme.ThemeColors
 import org.iosclone.keyboard.theme.ThemeEngine
 import org.iosclone.keyboard.theme.ThemePreset
 import org.iosclone.keyboard.view.IOSKeyboardView
@@ -75,13 +76,15 @@ fun KeyboardPreview(
     pickMode: Boolean = false,
     /** Changes whenever a size / position setting changes, so the preview redraws. */
     sizeKey: Any? = null,
+    /** Overrides the resolved theme (e.g. a store theme's colours). */
+    overrideTheme: ThemeColors? = null,
     onKeyPicked: (String) -> Unit = {}
-) {
+)  {
     val context = LocalContext.current
     val themes = KeyboardTheme(context)
     // Settings outside AppearanceConfig (background picture, space bar text, side padding).
     val tick = PreviewTick.value
-    val theme = ThemeEngine.finish(ThemeEngine.apply(themes.resolveBase(prefs.themeMode), config), config, prefs.blueAccents)
+    val theme = overrideTheme ?: ThemeEngine.finish(ThemeEngine.apply(themes.resolveBase(prefs.themeMode), config), config, prefs.blueAccents)
     AndroidView(
         modifier = Modifier
             .fillMaxWidth()

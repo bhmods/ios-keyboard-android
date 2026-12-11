@@ -54,6 +54,9 @@ import org.iosclone.keyboard.layout.LanguageLayout
 import org.iosclone.keyboard.settings.AppUpdateChecker
 import org.iosclone.keyboard.settings.KeyboardPreferences
 import org.iosclone.keyboard.theme.ThemeMode
+import org.iosclone.keyboard.store.BMKStoreScreen
+import org.iosclone.keyboard.store.BMKThemeRepository
+
 
 /**
  * Settings, in the app language chosen at the top (App Language). Changing it re-draws
@@ -338,6 +341,7 @@ private fun IOSSettingsScreenContent(prefs: KeyboardPreferences, onAutoUpdateCha
 
     val sectionJumps = remember { SectionJumps() }
     var overlay by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
+    var showStore by remember { mutableStateOf(false) }
     val dialogs = remember { SettingsDialogs({ sheetSpec = it }, { alertSpec = it }, { overlay = it }) }
 
     var knownLatest by remember { mutableStateOf(prefs.lastKnownLatestVersion) }
@@ -510,6 +514,26 @@ private fun IOSSettingsScreenContent(prefs: KeyboardPreferences, onAutoUpdateCha
 
             // Section 2: Appearance
             IOSSectionHeader(title = "Appearance")
+            IOSSettingsActionRow(
+                title = "BM Store",
+                subtitle = "Themes, fonts, sounds & stickers by BMCodz",
+                onClick = { showStore = true },
+                showDivider = false
+            )
+            // Active store theme (task F): display name of the theme applied to the live
+            // keyboard, or "Default" when the built-in theme is in use. Recomputed on every
+            // composition, which is cheap (a File existence check + small JSON parse).
+            val activeStoreId = prefs.activeStoreThemeId
+            val activeStoreName = remember(activeStoreId) {
+                if (activeStoreId.isBlank()) "Default"
+                else BMKThemeRepository.bmkFindInstalled(context, activeStoreId)?.name ?: "Default"
+            }
+            IOSSettingsActionRow(
+                title = "Active Theme",
+                trailingText = activeStoreName,
+                onClick = { showStore = true },
+                showDivider = true
+            )
             IOSGroupedCard {
                 IOSSettingsActionRow(
                     title = "Theme",
@@ -1806,6 +1830,14 @@ private fun IOSSettingsScreenContent(prefs: KeyboardPreferences, onAutoUpdateCha
         if (showLayoutEditor) {
             LayoutEditorSheet(prefs, appearance) { showLayoutEditor = false }
         }
+        if (showStore) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { showStore = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BMKStoreScreen(onClose = { showStore = false })
+    }
+}
         if (showDownloads) {
             DownloadedLanguagesSheet(
                 items = downloadedItems,
