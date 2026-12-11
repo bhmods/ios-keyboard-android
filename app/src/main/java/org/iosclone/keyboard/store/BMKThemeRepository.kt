@@ -9,6 +9,10 @@
 
 package org.iosclone.keyboard.store
 
+// Theme files use the custom .bmktheme extension to distinguish them from
+// regular JSON. The content is still standard JSON (parsed with org.json).
+// Legacy .json theme files are still readable for backward compatibility.
+
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,6 +28,9 @@ import java.net.URL
  * @author BMCodz
  */
 object BMKThemeRepository {
+
+    const val THEME_EXT = ".bmktheme"
+    const val LEGACY_THEME_EXT = ".json"
 
     const val OFFICIAL_REPO =
         "https://raw.githubusercontent.com/BMCodz/bm-keyboard-store/main/manifest.json"
@@ -80,15 +87,21 @@ object BMKThemeRepository {
     fun bmkListInstalled(context: Context): List<BMKTheme> {
         val dir = bmkThemesDir(context)
         if (!dir.exists()) return emptyList()
-        return dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
+        return dir.listFiles { f -> f.isFile && (f.name.endsWith(THEME_EXT) || f.name.endsWith(LEGACY_THEME_EXT)) }
             ?.mapNotNull { f -> runCatching { bmkParseTheme(f.readText()) }.getOrNull() }
             ?.sortedBy { it.name }
             ?: emptyList()
     }
 
     fun bmkFindInstalled(context: Context, themeId: String): BMKTheme? {
-        val f = File(File(bmkThemesDir(context), themeId), "$themeId.json")
-        if (!f.exists()) return null
+        val dir = bmkThemesDir(context)
+        val newFile = File(File(dir, themeId), "$themeId$THEME_EXT")
+        val legacyFile = File(File(dir, themeId), "$themeId$LEGACY_THEME_EXT")
+        val f = when {
+            newFile.exists() -> newFile
+            legacyFile.exists() -> legacyFile
+            else -> return null
+        }
         return runCatching { bmkParseTheme(f.readText()) }.getOrNull()
     }
 
@@ -107,7 +120,9 @@ object BMKThemeRepository {
             localBackgroundPath = theme.images?.backgroundUrl?.let { url -> bmkSaveImage(dir, "background.png", url, onProgress) }
         )
 
-        File(dir, "${theme.id}.json").writeText(bmkToJson(saved))
+        File(dir, "${theme.id}$THEME_EXT").writeText(bmkToJson(saved))
+        // Remove any legacy .json copy so the same theme isn't listed twice.
+        File(dir, "${theme.id}$LEGACY_THEME_EXT").takeIf { it.exists() }?.delete()
         onProgress(100)
     }
 

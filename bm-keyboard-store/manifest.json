@@ -4,10 +4,15 @@
   "version": "1.0.0",
   "baseUrl": "https://raw.githubusercontent.com/BMCodz/bm-keyboard-store/main/",
   "themes": [
-    "themes/synthwave-highway.bmtheme.json",
-    "themes/pastel-dream.bmtheme.json",
-    "themes/sakura-blossom.bmtheme.json",
-    "themes/midnight-ocean.bmtheme.json"
+    "themes/synthwave-highway.bmktheme",
+    "themes/pastel-dream.bmktheme",
+    "themes/sakura-blossom.bmktheme",
+    "themes/midnight-ocean.bmktheme",
+    "themes/cyber-neon.bmktheme",
+    "themes/soft-forest.bmktheme",
+    "themes/sakura-dream.bmktheme",
+    "themes/starry-night.bmktheme",
+    "themes/leather-craft.bmktheme"
   ],
   "fonts": [],
   "sounds": [],
